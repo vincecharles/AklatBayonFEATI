@@ -54,8 +54,12 @@ export default function StudentsPage() {
     });
 
     const deleteMut = trpc.students.delete.useMutation({
-        onSuccess: () => {
-            toast.success("Student deleted.");
+        onSuccess: (res) => {
+            toast.success(
+                res.archived
+                    ? "Student set to Inactive (historical circulation records preserved)."
+                    : "Student deleted."
+            );
             utils.students.list.invalidate();
             setDelTarget(null);
         },

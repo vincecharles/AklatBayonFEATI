@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/trpc/client";
 import { DataTable, StatusBadge, type Column } from "@/components/ui/data-table";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { toast } from "@/components/ui/toast";
+import { canonicalIsbn, normalizeTitleKey } from "@/lib/isbn";
 
 interface BookRow extends Record<string, unknown> {
     id: string;
@@ -39,6 +40,7 @@ export default function BooksPage() {
     const [copiesBook, setCopiesBook] = useState<BookRow | null>(null);
     const [newAccession, setNewAccession] = useState("");
     const [newLocation, setNewLocation] = useState("General Circulation Stacks (4F)");
+    const [confirmNewEdition, setConfirmNewEdition] = useState(false);
 
     const [form, setForm] = useState({
         title: "",
@@ -57,6 +59,30 @@ export default function BooksPage() {
         { enabled: !!copiesBook }
     );
 
+    // Live ISO 2108 / RDA Duplicate & Edition Advisor inside Add/Edit Modal
+    const duplicateCheck = useMemo(() => {
+        const canon = canonicalIsbn(form.isbn);
+        const normTitle = normalizeTitleKey(form.title);
+
+        const exactIsbn =
+            canon.length >= 5
+                ? books.find((b) => b.id !== editing?.id && canonicalIsbn(b.isbn) === canon)
+                : undefined;
+
+        const sameTitleAndPubDiffIsbn =
+            !editing && !exactIsbn && normTitle.length >= 2
+                ? books.find(
+                      (b) =>
+                          b.status !== "inactive" &&
+                          normalizeTitleKey(b.title) === normTitle &&
+                          (form.publisherId ? b.publisherId === form.publisherId : true) &&
+                          canonicalIsbn(b.isbn) !== canon
+                  )
+                : undefined;
+
+        return { exactIsbn, sameTitleAndPubDiffIsbn };
+    }, [books, editing, form.isbn, form.title, form.publisherId]);
+
     const createMut = trpc.books.create.useMutation({
         onSuccess: () => {
             toast.success("Book added to catalog with physical accession copies.");
@@ -64,7 +90,7 @@ export default function BooksPage() {
             utils.dashboard.stats.invalidate();
             setModalOpen(false);
         },
-        onError: (e) => toast.error(e.message),
+        onError: (e) => toast.error(e.message.replace(/^EDITION_CONFIRM_REQUIRED:\s*/, "")),
     });
 
     const updateMut = trpc.books.update.useMutation({
@@ -78,8 +104,12 @@ export default function BooksPage() {
     });
 
     const deleteMut = trpc.books.delete.useMutation({
-        onSuccess: () => {
-            toast.success("Book deleted.");
+        onSuccess: (res) => {
+            if (res.archived) {
+                toast.info("Book has circulation history and was marked Inactive to preserve audit records.");
+            } else {
+                toast.success("Book deleted from catalog.");
+            }
             utils.books.list.invalidate();
             utils.dashboard.stats.invalidate();
             setDeleteTarget(null);
@@ -99,6 +129,7 @@ export default function BooksPage() {
 
     const openCreate = () => {
         setEditing(null);
+        setConfirmNewEdition(false);
         setForm({
             title: "",
             isbn: "",
@@ -115,6 +146,7 @@ export default function BooksPage() {
 
     const openEdit = (row: BookRow) => {
         setEditing(row);
+        setConfirmNewEdition(false);
         setForm({
             title: row.title,
             isbn: row.isbn,
@@ -131,6 +163,17 @@ export default function BooksPage() {
 
     const handleSave = (e: React.FormEvent) => {
         e.preventDefault();
+        if (duplicateCheck.exactIsbn) {
+            toast.error(
+                `Duplicate ISBN (${duplicateCheck.exactIsbn.isbn}). Use Incoming Inventory to add copies to "${duplicateCheck.exactIsbn.title}".`
+            );
+            return;
+        }
+        if (duplicateCheck.sameTitleAndPubDiffIsbn && !confirmNewEdition) {
+            toast.warning("Please tick the edition confirmation checkbox below before saving this new ISBN.");
+            return;
+        }
+
         if (editing) {
             updateMut.mutate({
                 id: editing.id,
@@ -156,6 +199,7 @@ export default function BooksPage() {
                 callNumber: form.callNumber || undefined,
                 year: form.year ? Number(form.year) : undefined,
                 copies: Number(form.copies) || 1,
+                confirmNewEdition,
             });
         }
     };
@@ -168,7 +212,10 @@ export default function BooksPage() {
             render: (r) => (
                 <div>
                     <p className="font-semibold text-white">{r.title}</p>
-                    <p className="text-xs text-slate-400">{r.authorName} • {r.publisherName}</p>
+                    <p className="text-xs text-slate-400">
+                        {r.authorName} · {r.publisherName}
+                        {r.year ? ` (${r.year})` : ""}
+                    </p>
                 </div>
             ),
         },
@@ -204,16 +251,17 @@ export default function BooksPage() {
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-white">Book Masterfile</h1>
-                    <p className="text-sm text-slate-400">
-                        Manage bibliographic records, LCC call numbers, and accession copies.
+                    <h1 className="astral-page-title flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[#7c3aed]">inventory</span>
+                        Book Masterfile
+                    </h1>
+                    <p className="astral-page-subtitle">
+                        Manage bibliographic records (ISO 2108 ISBN edition control), LCC call numbers, and accession copies.
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <Link
-                        href="/books/loc-search"
-                        className="inline-flex items-center px-4 h-10 rounded-xl border border-slate-700 text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors"
-                    >
+                    <Link href="/books/loc-search" className="astral-btn astral-btn-outline">
+                        <span className="material-symbols-outlined text-base">account_balance</span>
                         Import from LOC
                     </Link>
                     <Button onClick={openCreate}>+ Add Book</Button>
@@ -225,8 +273,8 @@ export default function BooksPage() {
                 data={books as BookRow[]}
                 keyField="id"
                 loading={isLoading}
-                searchFields={["title", "isbn", "authorName", "callNumber", "categoryName"]}
-                searchPlaceholder="Search title, ISBN, author, or LCC call number..."
+                searchFields={["title", "isbn", "authorName", "publisherName", "callNumber", "categoryName"]}
+                searchPlaceholder="Search title, ISBN, author, publisher, or LCC..."
                 actions={(row) => (
                     <>
                         <Button size="sm" variant="outline" onClick={() => setCopiesBook(row)}>
@@ -235,7 +283,7 @@ export default function BooksPage() {
                         <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>
                             Edit
                         </Button>
-                        <Button size="sm" variant="ghost" className="text-red-400" onClick={() => setDeleteTarget(row)}>
+                        <Button size="sm" variant="danger" onClick={() => setDeleteTarget(row)}>
                             Delete
                         </Button>
                     </>
@@ -246,28 +294,83 @@ export default function BooksPage() {
             <Modal
                 open={modalOpen}
                 onClose={() => setModalOpen(false)}
-                title={editing ? "Edit Book Record" : "Add New Book to Catalog"}
+                title={editing ? "Edit Bibliographic Record" : "Add New Bibliographic Record"}
                 size="lg"
             >
                 <form onSubmit={handleSave} className="space-y-4">
+                    {/* Hard Duplicate ISBN Alert */}
+                    {duplicateCheck.exactIsbn && (
+                        <div className="p-3.5 rounded-xl border border-red-500/30 bg-red-500/10 text-xs space-y-1">
+                            <p className="font-bold text-red-500 flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-base">block</span>
+                                Duplicate ISBN Blocked (ISO 2108)
+                            </p>
+                            <p style={{ color: "var(--ab-on-surface)" }}>
+                                This ISBN (including ISBN-10 / ISBN-13 equivalence) already belongs to{" "}
+                                <strong>{duplicateCheck.exactIsbn.title}</strong> ({duplicateCheck.exactIsbn.isbn}). To add more copies of this exact edition, record an{" "}
+                                <Link href="/inventory" className="underline font-semibold text-[#7c3aed]">
+                                    Incoming Delivery
+                                </Link>{" "}
+                                so each copy gets a unique Accession Number.
+                            </p>
+                        </div>
+                    )}
+
+                    {/* Soft Edition Alert: Same Title + Same Publisher, Different ISBN */}
+                    {duplicateCheck.sameTitleAndPubDiffIsbn && (
+                        <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs space-y-2">
+                            <p className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-base">warning</span>
+                                RDA / ISO 2108 Edition Verification (Same Title &amp; Publisher, Different ISBN)
+                            </p>
+                            <p style={{ color: "var(--ab-on-surface)" }}>
+                                <strong>{duplicateCheck.sameTitleAndPubDiffIsbn.title}</strong> from{" "}
+                                <strong>{duplicateCheck.sameTitleAndPubDiffIsbn.publisherName}</strong> already exists under ISBN{" "}
+                                <code className="font-mono">{duplicateCheck.sameTitleAndPubDiffIsbn.isbn}</code>
+                                {duplicateCheck.sameTitleAndPubDiffIsbn.year
+                                    ? ` (${duplicateCheck.sameTitleAndPubDiffIsbn.year})`
+                                    : ""}
+                                . Because the ISBN is different, Philippine RDA cataloging treats this as a{" "}
+                                <strong>separate edition, binding (hardbound/paperback), or volume</strong> rather than a duplicate copy.
+                            </p>
+                            <label className="flex items-center gap-2 pt-1 cursor-pointer select-none font-semibold">
+                                <input
+                                    type="checkbox"
+                                    checked={confirmNewEdition}
+                                    onChange={(e) => setConfirmNewEdition(e.target.checked)}
+                                    className="w-4 h-4 rounded accent-[#7c3aed]"
+                                />
+                                <span style={{ color: "var(--ab-on-surface)" }}>
+                                    Confirm this is a distinct edition, format/binding, or volume with its own ISBN
+                                </span>
+                            </label>
+                        </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="sm:col-span-2">
                             <Input
                                 label="Book Title"
                                 required
                                 value={form.title}
-                                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                                onChange={(e) => {
+                                    setForm({ ...form, title: e.target.value });
+                                    setConfirmNewEdition(false);
+                                }}
                             />
                         </div>
                         <Input
                             label="ISBN (ISBN-10 or ISBN-13)"
                             required
                             value={form.isbn}
-                            onChange={(e) => setForm({ ...form, isbn: e.target.value })}
+                            onChange={(e) => {
+                                setForm({ ...form, isbn: e.target.value });
+                                setConfirmNewEdition(false);
+                            }}
                         />
                         <Input
                             label="LCC Call Number"
-                            placeholder="e.g. QA76.76.D47 M37 2008"
+                            placeholder="e.g. QA76.76.D47 M37 2024"
                             value={form.callNumber}
                             onChange={(e) => setForm({ ...form, callNumber: e.target.value })}
                         />
@@ -275,19 +378,31 @@ export default function BooksPage() {
                             label="Author"
                             value={form.authorId}
                             onChange={(e) => setForm({ ...form, authorId: e.target.value })}
-                            options={[{ value: "", label: "— Select Author —" }, ...authors.map((a) => ({ value: a.id, label: a.name }))]}
+                            options={[
+                                { value: "", label: "Select Author" },
+                                ...authors.map((a) => ({ value: a.id, label: a.name })),
+                            ]}
                         />
                         <Select
                             label="Publisher"
                             value={form.publisherId}
-                            onChange={(e) => setForm({ ...form, publisherId: e.target.value })}
-                            options={[{ value: "", label: "— Select Publisher —" }, ...publishers.map((p) => ({ value: p.id, label: p.name }))]}
+                            onChange={(e) => {
+                                setForm({ ...form, publisherId: e.target.value });
+                                setConfirmNewEdition(false);
+                            }}
+                            options={[
+                                { value: "", label: "Select Publisher" },
+                                ...publishers.map((p) => ({ value: p.id, label: p.name })),
+                            ]}
                         />
                         <Select
                             label="Category"
                             value={form.categoryId}
                             onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                            options={[{ value: "", label: "— Select Category —" }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
+                            options={[
+                                { value: "", label: "Select Category" },
+                                ...categories.map((c) => ({ value: c.id, label: c.name })),
+                            ]}
                         />
                         <Input
                             label="Publication Year"
@@ -307,20 +422,29 @@ export default function BooksPage() {
                             <Select
                                 label="Status"
                                 value={form.status}
-                                onChange={(e) => setForm({ ...form, status: e.target.value as "active" | "inactive" | "lost" })}
+                                onChange={(e) =>
+                                    setForm({ ...form, status: e.target.value as "active" | "inactive" | "lost" })
+                                }
                                 options={[
                                     { value: "active", label: "Active" },
-                                    { value: "inactive", label: "Inactive" },
+                                    { value: "inactive", label: "Inactive / Withdrawn" },
                                     { value: "lost", label: "Lost" },
                                 ]}
                             />
                         )}
                     </div>
-                    <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                    <div
+                        className="flex justify-end gap-2 pt-3 border-t"
+                        style={{ borderColor: "var(--ab-outline)" }}
+                    >
                         <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>
                             Cancel
                         </Button>
-                        <Button type="submit" loading={createMut.isPending || updateMut.isPending}>
+                        <Button
+                            type="submit"
+                            disabled={Boolean(duplicateCheck.exactIsbn)}
+                            loading={createMut.isPending || updateMut.isPending}
+                        >
                             {editing ? "Save Changes" : "Create Book"}
                         </Button>
                     </div>
@@ -331,7 +455,7 @@ export default function BooksPage() {
             <Modal
                 open={!!copiesBook}
                 onClose={() => setCopiesBook(null)}
-                title={`Accession Copies — ${copiesBook?.title ?? ""}`}
+                title={`Accession Copies: ${copiesBook?.title ?? ""}`}
                 size="lg"
             >
                 <div className="space-y-4">
@@ -345,7 +469,11 @@ export default function BooksPage() {
                                 location: newLocation,
                             });
                         }}
-                        className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-800/40 p-3.5 rounded-xl border border-slate-800"
+                        className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl border"
+                        style={{
+                            background: "var(--ab-surface-low)",
+                            borderColor: "var(--ab-outline)",
+                        }}
                     >
                         <Input
                             placeholder="Accession No. (e.g. FEATI-2026-0099)"
@@ -363,16 +491,23 @@ export default function BooksPage() {
                         </Button>
                     </form>
 
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-800 border border-slate-800 rounded-xl">
+                    <div
+                        className="max-h-72 overflow-y-auto divide-y border rounded-xl"
+                        style={{ borderColor: "var(--ab-outline)" }}
+                    >
                         {copyRows.length === 0 ? (
-                            <p className="p-6 text-center text-sm text-slate-500">No physical copies encoded yet.</p>
+                            <p className="p-6 text-center text-sm text-slate-500">
+                                No physical copies encoded yet.
+                            </p>
                         ) : (
                             copyRows.map((cp) => (
                                 <div key={cp.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                                     <div>
-                                        <p className="font-mono font-semibold text-white">{cp.accessionId}</p>
-                                        <p className="text-xs text-slate-400">
-                                            {cp.location} • {cp.sourceLibraryName}
+                                        <p className="font-mono font-semibold" style={{ color: "var(--ab-on-surface)" }}>
+                                            {cp.accessionId}
+                                        </p>
+                                        <p className="text-xs" style={{ color: "var(--ab-on-surface-dim)" }}>
+                                            {cp.location} · {cp.sourceLibraryName}
                                         </p>
                                     </div>
                                     <StatusBadge status={cp.status} />
@@ -387,9 +522,9 @@ export default function BooksPage() {
                 open={!!deleteTarget}
                 onClose={() => setDeleteTarget(null)}
                 onConfirm={() => deleteTarget && deleteMut.mutate({ id: deleteTarget.id })}
-                title="Delete Book"
-                message={`Are you sure you want to remove "${deleteTarget?.title}" from the catalog?`}
-                confirmLabel="Delete"
+                title="Remove Bibliographic Record"
+                message={`Remove "${deleteTarget?.title}"? Note: If historical borrowing records exist, the system will safely archive it as Inactive to preserve audit history.`}
+                confirmLabel="Confirm"
                 loading={deleteMut.isPending}
             />
         </div>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { router, protectedProcedure } from "../trpc";
-import { reservations, books, students } from "@/db/schema";
+import { reservations, books, students, transactions } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { genId } from "@/lib/id";
@@ -43,10 +43,27 @@ export const reservationsRouter = router({
     create: protectedProcedure
         .input(z.object({ studentId: z.string(), bookId: z.string() }))
         .mutation(async ({ ctx, input }) => {
-            const [policy, existing] = await Promise.all([
+            const [policy, existing, activeLoans] = await Promise.all([
                 getBorrowerPolicy(ctx.db, input.studentId),
                 ctx.db.select().from(reservations).where(eq(reservations.studentId, input.studentId)),
+                ctx.db
+                    .select()
+                    .from(transactions)
+                    .where(
+                        and(
+                            eq(transactions.studentId, input.studentId),
+                            eq(transactions.bookId, input.bookId),
+                            eq(transactions.status, "borrowed")
+                        )
+                    ),
             ]);
+
+            if (activeLoans.length > 0) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: "Patron already has an active loan for this book and cannot place a duplicate hold.",
+                });
+            }
 
             const activeCount = existing.filter((r) => r.status === "active" || r.status === "available").length;
             if (activeCount >= policy.maxReservations) {

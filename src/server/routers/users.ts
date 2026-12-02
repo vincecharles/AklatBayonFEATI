@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { router, protectedProcedure } from "../trpc";
-import { users, roles } from "@/db/schema";
+import { users, roles, attendance, inventoryIncoming, inventoryOutgoing } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import bcrypt from "bcryptjs";
@@ -99,6 +99,20 @@ export const usersRouter = router({
         )
         .mutation(async ({ ctx, input }) => {
             assertNoProfanity(input);
+            const cleanUsername = input.username.trim();
+            const [dupUser] = await ctx.db.select().from(users).where(eq(users.username, cleanUsername));
+            if (dupUser) {
+                throw new TRPCError({ code: "CONFLICT", message: `Username "@${cleanUsername}" is already taken.` });
+            }
+            if (input.rfidId?.trim()) {
+                const [dupRfid] = await ctx.db.select().from(users).where(eq(users.rfidId, input.rfidId.trim()));
+                if (dupRfid) {
+                    throw new TRPCError({
+                        code: "CONFLICT",
+                        message: `RFID card "${input.rfidId.trim()}" is already bound to "${dupRfid.name}".`,
+                    });
+                }
+            }
             const hashedPassword = await bcrypt.hash(input.password, 12);
             const id = genId();
             const [user] = await ctx.db
@@ -106,7 +120,7 @@ export const usersRouter = router({
                 .values({
                     id,
                     name: input.name.trim(),
-                    username: input.username.trim(),
+                    username: cleanUsername,
                     password: hashedPassword,
                     email: input.email?.trim() || null,
                     roleId: input.roleId,
@@ -182,11 +196,35 @@ export const usersRouter = router({
             if (input.id === ctx.session.user.id) {
                 throw new TRPCError({ code: "PRECONDITION_FAILED", message: "You cannot delete your own active account." });
             }
+            const [existing] = await ctx.db.select().from(users).where(eq(users.id, input.id));
+            if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "User not found." });
+
+            const [attRows, incRows, outRows] = await Promise.all([
+                ctx.db.select().from(attendance).where(eq(attendance.userId, input.id)),
+                ctx.db.select().from(inventoryIncoming).where(eq(inventoryIncoming.preparedBy, input.id)),
+                ctx.db.select().from(inventoryOutgoing).where(eq(inventoryOutgoing.preparedBy, input.id)),
+            ]);
+
+            if (attRows.length > 0 || incRows.length > 0 || outRows.length > 0) {
+                await ctx.db
+                    .update(users)
+                    .set({ status: "inactive", updatedAt: new Date() })
+                    .where(eq(users.id, input.id));
+                await recordAudit(
+                    ctx.db,
+                    ctx.session.user.name,
+                    "ARCHIVE",
+                    "users",
+                    `Archived @${existing.username} to preserve attendance/inventory audit logs`
+                );
+                return { success: true, archived: true };
+            }
+
             const [deleted] = await ctx.db.delete(users).where(eq(users.id, input.id)).returning();
             if (deleted) {
                 await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "users", deleted.username);
             }
-            return { success: true };
+            return { success: true, archived: false };
         }),
 
     listRoles: protectedProcedure.query(({ ctx }) => ctx.db.select().from(roles).orderBy(roles.name)),

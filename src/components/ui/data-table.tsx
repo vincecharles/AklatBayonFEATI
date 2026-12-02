@@ -27,6 +27,7 @@ interface DataTableProps<T> {
 
 const BADGE_CLASS_MAP: Record<string, string> = {
     active: "astral-badge-active",
+    completed: "astral-badge-active",
     good: "astral-badge-active",
     returned: "astral-badge-returned",
     available: "astral-badge-available",
@@ -34,11 +35,13 @@ const BADGE_CLASS_MAP: Record<string, string> = {
     fulfilled: "astral-badge-fulfilled",
     borrowed: "astral-badge-borrowed",
     pending: "astral-badge-pending",
+    draft: "astral-badge-pending",
     reserved: "astral-badge-reserved",
     fair: "astral-badge-fair",
     waived: "astral-badge-waived",
     overdue: "astral-badge-overdue",
     inactive: "astral-badge-inactive",
+    voided: "astral-badge-inactive",
     expired: "astral-badge-expired",
     cancelled: "astral-badge-inactive",
     lost: "astral-badge-lost",

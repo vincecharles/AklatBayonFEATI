@@ -165,24 +165,29 @@ export default function LandingTerminalPage() {
                 .feati-main {
                     flex: 1;
                     display: grid;
-                    grid-template-columns: 1fr 420px;
-                    gap: 0;
-                    padding: 60px 64px 40px;
+                    grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
+                    gap: clamp(32px, 5vw, 88px);
+                    padding: clamp(36px, 5vh, 72px) clamp(20px, 4vw, 64px) 40px;
                     align-items: center;
-                    max-width: 1280px;
+                    max-width: min(1560px, 92vw);
                     margin: 0 auto;
                     width: 100%;
                 }
-                @media (max-width: 900px) {
+                @media (max-width: 960px) {
                     .feati-main {
                         grid-template-columns: 1fr;
-                        padding: 40px 24px 32px;
+                        gap: 36px;
+                        max-width: 640px;
+                        padding: 36px 24px 32px;
                     }
                 }
-                .feati-intro { padding-right: 64px; }
-                @media (max-width: 900px) {
-                    .feati-intro { padding-right: 0; margin-bottom: 48px; }
+                @media (max-width: 480px) {
+                    .feati-main {
+                        padding: 28px 16px 24px;
+                        gap: 28px;
+                    }
                 }
+                .feati-intro { min-width: 0; }
                 .feati-eyebrow {
                     display: inline-flex;
                     align-items: center;
@@ -247,14 +252,14 @@ export default function LandingTerminalPage() {
                     color: rgba(255, 255, 255, 0.65);
                     line-height: 1.8;
                     margin-bottom: 20px;
-                    max-width: 520px;
+                    max-width: 620px;
                 }
                 .feati-body strong { color: rgba(255, 255, 255, 0.88); }
                 .feati-body2 {
                     font-size: 13px;
                     color: rgba(255, 255, 255, 0.5);
                     line-height: 1.75;
-                    max-width: 500px;
+                    max-width: 600px;
                     margin-bottom: 28px;
                 }
                 .feati-auth-panel {
@@ -265,6 +270,14 @@ export default function LandingTerminalPage() {
                     backdrop-filter: blur(24px);
                     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
                     animation: feati-panel-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+                }
+                @media (max-width: 480px) {
+                    .feati-auth-panel {
+                        padding: 26px 20px 22px;
+                        border-radius: 20px;
+                    }
+                    .feati-logo-row img { width: 52px; height: 52px; }
+                    .feati-logo-text h1 { font-size: 24px; }
                 }
                 @keyframes feati-panel-in {
                     from { opacity: 0; transform: translateY(24px); }
@@ -414,19 +427,19 @@ export default function LandingTerminalPage() {
                     backdrop-filter: blur(12px);
                 }
                 .feati-footer-inner {
-                    max-width: 1280px;
+                    max-width: min(1560px, 92vw);
                     margin: 0 auto;
-                    padding: 18px 64px;
+                    padding: 18px clamp(20px, 4vw, 64px);
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
                     gap: 16px;
                 }
-                @media (max-width: 900px) {
+                @media (max-width: 960px) {
                     .feati-footer-inner {
                         flex-direction: column;
                         text-align: center;
-                        padding: 20px 24px;
+                        padding: 18px 20px;
                         gap: 8px;
                     }
                 }

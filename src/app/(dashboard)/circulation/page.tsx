@@ -228,7 +228,7 @@ function CirculationContent() {
                     {policyPreview && (
                         <div
                             className={`p-3.5 rounded-xl border text-xs space-y-1 ${
-                                policyPreview.blocked
+                                policyPreview.blocked || policyPreview.activeBookIds?.includes(selectedBookId)
                                     ? "bg-red-500/10 border-red-500/30 text-red-300"
                                     : "bg-slate-800/60 border-slate-700 text-slate-300"
                             }`}
@@ -244,6 +244,16 @@ function CirculationContent() {
                                 Unpaid Fines: PHP {policyPreview.pendingFines.toFixed(2)} (Block threshold: PHP{" "}
                                 {policyPreview.fineBlockThreshold.toFixed(2)})
                             </p>
+                            {policyPreview.overdueLoanCount > 0 && (
+                                <p className="font-semibold text-red-400">
+                                    Blocked: Borrower has {policyPreview.overdueLoanCount} overdue unreturned book(s).
+                                </p>
+                            )}
+                            {policyPreview.activeBookIds?.includes(selectedBookId) && (
+                                <p className="font-semibold text-red-400">
+                                    Blocked: Borrower already has an active loan for this selected title/edition.
+                                </p>
+                            )}
                         </div>
                     )}
 
@@ -278,7 +288,12 @@ function CirculationContent() {
                         </Button>
                         <Button
                             type="submit"
-                            disabled={!selectedStudentId || !selectedBookId || policyPreview?.blocked}
+                            disabled={
+                                !selectedStudentId ||
+                                !selectedBookId ||
+                                policyPreview?.blocked ||
+                                policyPreview?.activeBookIds?.includes(selectedBookId)
+                            }
                             loading={borrowMut.isPending}
                         >
                             Confirm Checkout

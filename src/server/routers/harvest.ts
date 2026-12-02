@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { router, protectedProcedure } from "../trpc";
 import { librarySources, harvestErrors, books, authors, bookCopies } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { genId } from "@/lib/id";
+import { canonicalIsbn } from "@/lib/isbn";
 import { assertNoProfanity, recordAudit } from "../services/borrowing-policy";
 
 interface ParsedDublinCore {
@@ -137,6 +138,10 @@ export const harvestRouter = router({
     deleteSource: protectedProcedure
         .input(z.object({ id: z.string() }))
         .mutation(async ({ ctx, input }) => {
+            await Promise.all([
+                ctx.db.update(bookCopies).set({ sourceLibraryId: null, updatedAt: new Date() }).where(eq(bookCopies.sourceLibraryId, input.id)),
+                ctx.db.update(harvestErrors).set({ sourceLibraryId: null }).where(eq(harvestErrors.sourceLibraryId, input.id)),
+            ]);
             await ctx.db.delete(librarySources).where(eq(librarySources.id, input.id));
             await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "library_sources", input.id);
             return { success: true };
@@ -179,58 +184,98 @@ export const harvestRouter = router({
             }
 
             const parsed = parseOaiXml(xmlPayload).slice(0, 15);
+            const [allBooks, allAuthors, existingSourceCopies, existingPendingErrors] = await Promise.all([
+                ctx.db.select().from(books),
+                ctx.db.select().from(authors),
+                ctx.db.select().from(bookCopies).where(eq(bookCopies.sourceLibraryId, source.id)),
+                ctx.db
+                    .select()
+                    .from(harvestErrors)
+                    .where(and(eq(harvestErrors.sourceLibraryId, source.id), eq(harvestErrors.status, "pending"))),
+            ]);
+
             let importedCount = 0;
             let errorCount = 0;
 
             for (const rec of parsed) {
                 if (!rec.title || !rec.isbn) {
-                    await ctx.db.insert(harvestErrors).values({
-                        id: genId(),
-                        sourceLibraryId: source.id,
-                        sourceLibraryName: source.name,
-                        isbn: rec.isbn,
-                        errorType: "missing_isbn",
-                        errorMessage: `Record "${rec.title || "Untitled"}" has no valid ISBN-10/ISBN-13 identifier in dc:identifier.`,
-                        rawPayload: rec.rawSnippet,
-                        status: "pending",
-                    });
+                    const alreadyQueued = existingPendingErrors.some((e) => e.rawPayload === rec.rawSnippet);
+                    if (!alreadyQueued) {
+                        await ctx.db.insert(harvestErrors).values({
+                            id: genId(),
+                            sourceLibraryId: source.id,
+                            sourceLibraryName: source.name,
+                            isbn: rec.isbn,
+                            errorType: "missing_isbn",
+                            errorMessage: `Record "${rec.title || "Untitled"}" has no valid ISBN-10/ISBN-13 identifier in dc:identifier.`,
+                            rawPayload: rec.rawSnippet,
+                            status: "pending",
+                        });
+                    }
                     errorCount++;
                     continue;
                 }
 
-                // Check if book exists by ISBN, otherwise insert
-                const [existingBook] = await ctx.db.select().from(books).where(eq(books.isbn, rec.isbn));
+                // Match existing bibliographic record by canonical ISBN (handles ISBN-10 <-> ISBN-13 equivalence)
+                const recCanonical = canonicalIsbn(rec.isbn);
+                const existingBook = allBooks.find((b) => canonicalIsbn(b.isbn) === recCanonical);
                 let targetBookId = existingBook?.id;
 
                 if (!targetBookId) {
-                    const authorId = genId();
-                    await ctx.db.insert(authors).values({ id: authorId, name: rec.creator });
+                    const matchedAuthor = allAuthors.find(
+                        (a) => a.name.trim().toLowerCase() === rec.creator.trim().toLowerCase()
+                    );
+                    let authorId = matchedAuthor?.id;
+                    if (!authorId) {
+                        authorId = genId();
+                        await ctx.db.insert(authors).values({ id: authorId, name: rec.creator });
+                        allAuthors.push({
+                            id: authorId,
+                            name: rec.creator,
+                            bio: null,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        });
+                    }
                     const newBookId = genId();
-                    await ctx.db.insert(books).values({
-                        id: newBookId,
-                        title: rec.title,
-                        isbn: rec.isbn,
-                        authorId,
-                        callNumber: rec.callNumber,
-                        year: rec.year,
-                        copies: 1,
-                        available: 1,
-                        status: "active",
-                    });
+                    const [insertedBook] = await ctx.db
+                        .insert(books)
+                        .values({
+                            id: newBookId,
+                            title: rec.title,
+                            isbn: rec.isbn,
+                            authorId,
+                            callNumber: rec.callNumber,
+                            year: rec.year,
+                            copies: 1,
+                            available: 1,
+                            status: "active",
+                        })
+                        .returning();
+                    if (insertedBook) allBooks.push(insertedBook);
                     targetBookId = newBookId;
                 }
 
-                await ctx.db.insert(bookCopies).values({
-                    id: genId(),
-                    bookId: targetBookId,
-                    accessionId: `${source.id.toUpperCase()}-${rec.isbn.slice(-5)}-${Math.floor(Math.random() * 90 + 10)}`,
-                    sourceLibraryId: source.id,
-                    sourceLibraryName: source.name,
-                    location: `${source.institution ?? source.name} (Consortium Holding)`,
-                    condition: "good",
-                    status: "available",
-                });
-                importedCount++;
+                // Idempotency guard: only add a consortium holding copy once per (sourceLibraryId, bookId)
+                const alreadyHeldBySource = existingSourceCopies.some((c) => c.bookId === targetBookId);
+                if (!alreadyHeldBySource) {
+                    const deterministicAcc = `${source.id.toUpperCase()}-${recCanonical.slice(-6)}`;
+                    const [newCopy] = await ctx.db
+                        .insert(bookCopies)
+                        .values({
+                            id: genId(),
+                            bookId: targetBookId,
+                            accessionId: deterministicAcc,
+                            sourceLibraryId: source.id,
+                            sourceLibraryName: source.name,
+                            location: `${source.institution ?? source.name} (Consortium Holding)`,
+                            condition: "good",
+                            status: "available",
+                        })
+                        .returning();
+                    if (newCopy) existingSourceCopies.push(newCopy);
+                    importedCount++;
+                }
             }
 
             await ctx.db

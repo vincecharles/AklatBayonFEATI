@@ -77,11 +77,18 @@ export const circulationRouter = router({
                     .from(transactions)
                     .where(and(eq(transactions.studentId, input.studentId), eq(transactions.status, "borrowed"))),
             ]);
+            const todayStr = today();
+            const overdueLoanCount = activeLoans.filter((l) => l.dateDue < todayStr).length;
             return {
                 ...policy,
                 pendingFines,
                 activeLoanCount: activeLoans.length,
-                blocked: pendingFines >= policy.fineBlockThreshold,
+                overdueLoanCount,
+                activeBookIds: activeLoans.map((l) => l.bookId),
+                blocked:
+                    pendingFines >= policy.fineBlockThreshold ||
+                    activeLoans.length >= policy.maxBooks ||
+                    overdueLoanCount > 0,
             };
         }),
 
@@ -114,6 +121,20 @@ export const circulationRouter = router({
             if (book.available < 1) {
                 throw new TRPCError({ code: "PRECONDITION_FAILED", message: "No available copies on shelf. Place a reservation instead." });
             }
+            if (activeLoans.some((l) => l.bookId === input.bookId)) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Borrower already has an active loan for "${book.title}". Only one copy per title/edition may be checked out per patron.`,
+                });
+            }
+            const issuedDate = today();
+            const overdueActive = activeLoans.filter((l) => l.dateDue < issuedDate);
+            if (overdueActive.length > 0) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Borrower has ${overdueActive.length} overdue unreturned book(s). Return overdue items before checking out new materials.`,
+                });
+            }
             if (pendingFines >= policy.fineBlockThreshold) {
                 throw new TRPCError({
                     code: "PRECONDITION_FAILED",
@@ -127,7 +148,6 @@ export const circulationRouter = router({
                 });
             }
 
-            const issuedDate = today();
             const dueDate = addDays(issuedDate, input.loanDays ?? policy.loanDays);
             const id = genId();
 

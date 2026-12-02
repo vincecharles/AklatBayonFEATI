@@ -128,17 +128,17 @@ function CentralRepositoryContent() {
                         </span>
                     </div>
 
-                    <h1 className="text-4xl sm:text-5xl font-black tracking-tighter bg-gradient-to-r from-white via-orange-100 to-orange-300 bg-clip-text text-transparent mb-4">
+                    <h1 className="text-4xl sm:text-5xl font-black tracking-tighter leading-[1.15] pb-1 bg-gradient-to-r from-white via-orange-100 to-orange-300 bg-clip-text text-transparent mb-4">
                         Central Repository
                     </h1>
-                    <p className="text-slate-400 text-base mb-8">
+                    <p className="text-slate-400 text-sm sm:text-base mb-8">
                         Explore the collective wisdom of the AklatBayon FEATI archives. Discover indexed volumes and scholarly manuscripts.
                     </p>
 
                     {/* Glowing Search Bar */}
                     <div className="repo-search-glow max-w-xl mx-auto bg-[#1a1a2e] border border-orange-500/20 rounded-2xl p-1 transition-all">
-                        <div className="flex items-center">
-                            <span className="material-symbols-outlined text-orange-400 pl-4 text-xl">
+                        <div className="flex items-center min-w-0">
+                            <span className="material-symbols-outlined text-orange-400 pl-3 sm:pl-4 text-xl shrink-0">
                                 search
                             </span>
                             <input
@@ -147,12 +147,12 @@ function CentralRepositoryContent() {
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Search the repository..."
-                                className="flex-1 bg-transparent py-3.5 px-4 text-white placeholder-slate-500 focus:outline-none text-base sm:text-lg"
+                                className="min-w-0 flex-1 bg-transparent py-3 sm:py-3.5 px-2.5 sm:px-4 text-white placeholder-slate-500 focus:outline-none text-sm sm:text-lg"
                             />
                             <button
                                 type="button"
                                 onClick={runAiSearch}
-                                className="mr-2 px-4 py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 text-white text-sm font-bold rounded-xl hover:from-orange-400 hover:to-orange-500 transition-all flex items-center gap-2 cursor-pointer"
+                                className="mr-1 sm:mr-2 px-3 sm:px-4 py-2 sm:py-2.5 shrink-0 whitespace-nowrap bg-gradient-to-r from-orange-500 to-orange-600 text-white text-xs sm:text-sm font-bold rounded-xl hover:from-orange-400 hover:to-orange-500 transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer"
                             >
                                 <span className="material-symbols-outlined text-sm">auto_awesome</span>
                                 {aiMut.isPending ? "Thinking..." : "AI Search"}
@@ -201,16 +201,16 @@ function CentralRepositoryContent() {
                 </div>
             </div>
 
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <main className="max-w-[1640px] w-full mx-auto px-4 sm:px-6 lg:px-10">
                 {/* Action Nav Row */}
-                <div className="flex items-center justify-between mb-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                     <div className="flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#4ade80]" />
                         <span className="text-xs text-emerald-400 uppercase tracking-wider font-semibold">
                             System Online
                         </span>
                     </div>
-                    <div className="flex items-center gap-5">
+                    <div className="flex items-center gap-4 sm:gap-5">
                         <Link
                             href="/"
                             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#ffb599] hover:underline"
@@ -239,15 +239,15 @@ function CentralRepositoryContent() {
                 </div>
 
                 {/* Quick Filters Row */}
-                <div className="flex flex-wrap gap-3 items-center mb-8 py-4 px-5 bg-[#1a1a2e] border border-[#3a3a52]/60 rounded-2xl">
-                    <span className="text-xs text-slate-400 uppercase tracking-wider font-bold mr-1">
+                <div className="flex flex-wrap gap-2.5 sm:gap-3 items-center mb-8 py-4 px-4 sm:px-5 bg-[#1a1a2e] border border-[#3a3a52]/60 rounded-2xl overflow-hidden">
+                    <span className="text-xs text-slate-400 uppercase tracking-wider font-bold w-full sm:w-auto mr-1">
                         Quick Filters:
                     </span>
                     <select
                         aria-label="Category Filter"
                         value={categoryId}
                         onChange={(e) => setCategoryId(e.target.value)}
-                        className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
+                        className="w-full sm:w-auto max-w-full sm:max-w-[200px] min-w-0 truncate bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
                     >
                         <option value="">All Categories</option>
                         {(meta?.categories ?? []).map((c) => (
@@ -261,7 +261,7 @@ function CentralRepositoryContent() {
                         aria-label="Author Filter"
                         value={authorId}
                         onChange={(e) => setAuthorId(e.target.value)}
-                        className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
+                        className="w-full sm:w-auto max-w-full sm:max-w-[210px] min-w-0 truncate bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
                     >
                         <option value="">Author</option>
                         {(meta?.authors ?? []).map((a) => (
@@ -275,7 +275,7 @@ function CentralRepositoryContent() {
                         aria-label="Publisher Filter"
                         value={publisherId}
                         onChange={(e) => setPublisherId(e.target.value)}
-                        className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
+                        className="w-full sm:w-auto max-w-full sm:max-w-[210px] min-w-0 truncate bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
                     >
                         <option value="">Publisher</option>
                         {(meta?.publishers ?? []).map((p) => (
@@ -289,7 +289,7 @@ function CentralRepositoryContent() {
                         aria-label="Sort Order"
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value)}
-                        className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
+                        className="w-full sm:w-auto max-w-full min-w-0 bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3.5 rounded-full focus:outline-none"
                     >
                         <option value="title-az">Title A-Z</option>
                         <option value="title-za">Title Z-A</option>
@@ -303,7 +303,7 @@ function CentralRepositoryContent() {
                             placeholder="Year Min"
                             value={yearMin}
                             onChange={(e) => setYearMin(e.target.value)}
-                            className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3 rounded-full w-24 focus:outline-none"
+                            className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3 rounded-full w-22 sm:w-24 focus:outline-none"
                         />
                         <span className="text-slate-500 text-xs">to</span>
                         <input
@@ -311,7 +311,7 @@ function CentralRepositoryContent() {
                             placeholder="Year Max"
                             value={yearMax}
                             onChange={(e) => setYearMax(e.target.value)}
-                            className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3 rounded-full w-24 focus:outline-none"
+                            className="bg-[#1e1e32] border border-[#3a3a52] text-[#e2e0fc] text-xs py-2 px-3 rounded-full w-22 sm:w-24 focus:outline-none"
                         />
                     </div>
 
@@ -399,8 +399,8 @@ function CentralRepositoryContent() {
 
                 {/* Book Cards Grid */}
                 {isLoading ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                        {Array.from({ length: 8 }).map((_, idx) => (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
+                        {Array.from({ length: 10 }).map((_, idx) => (
                             <div
                                 key={idx}
                                 className="h-72 rounded-2xl bg-[#1a1a2e] border border-[#3a3a52]/40 animate-pulse"
@@ -413,7 +413,7 @@ function CentralRepositoryContent() {
                         <p className="text-base">No volumes found in the repository.</p>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
                         {filteredBooks.map((b, idx) => {
                             const isAvail = b.available > 0;
                             const pct = b.copies > 0 ? Math.round((b.available / b.copies) * 100) : 0;
@@ -527,7 +527,7 @@ function CentralRepositoryContent() {
 
             {/* Fixed Bottom Telemetry Status Bar */}
             <div
-                className="fixed bottom-0 left-0 right-0 flex items-center justify-center gap-6 sm:gap-10 py-3 z-40 border-t border-[#3a3a52]/70 text-xs text-[#9b99b8]"
+                className="fixed bottom-0 left-0 right-0 flex flex-wrap items-center justify-center px-4 gap-x-6 sm:gap-x-10 gap-y-1 py-2.5 sm:py-3 z-40 border-t border-[#3a3a52]/70 text-[11px] sm:text-xs text-[#9b99b8]"
                 style={{ background: "rgba(26, 26, 46, 0.85)", backdropFilter: "blur(12px)" }}
             >
                 <div className="flex items-center gap-2">

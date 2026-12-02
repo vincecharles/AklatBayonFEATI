@@ -212,17 +212,17 @@ export default function DashboardPage() {
                             router.push(`/books?q=${encodeURIComponent(quickSearch.trim())}`);
                         }
                     }}
-                    className="flex items-center gap-3"
+                    className="flex items-center gap-3 w-full sm:w-auto"
                 >
-                    <div className="astral-input-icon">
+                    <div className="astral-input-icon w-full sm:w-[240px]">
                         <span className="material-symbols-outlined">search</span>
                         <input
                             type="text"
                             value={quickSearch}
                             onChange={(e) => setQuickSearch(e.target.value)}
                             placeholder="Search..."
-                            className="astral-input text-sm"
-                            style={{ width: 220, paddingLeft: 40 }}
+                            className="astral-input text-sm w-full"
+                            style={{ paddingLeft: 40 }}
                         />
                     </div>
                 </form>
@@ -323,8 +323,8 @@ export default function DashboardPage() {
                             Borrowing Activity &amp; Collection by Category
                         </h3>
                     </div>
-                    <div className="astral-card-body">
-                        <div className="h-[240px] flex items-end gap-4 pt-6 pb-2 px-2">
+                    <div className="astral-card-body overflow-x-auto">
+                        <div className="h-[240px] min-w-[440px] flex items-end gap-3 sm:gap-4 pt-6 pb-2 px-2">
                             {stats.categoryBreakdown.map((cat, idx) => {
                                 const heightPct = Math.max(8, Math.round((cat.count / maxCatCount) * 100));
                                 const color = BAR_COLORS[idx % BAR_COLORS.length];

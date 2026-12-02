@@ -236,15 +236,21 @@ html.dark .astral-main .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { bord
 ::-webkit-scrollbar-thumb { background: var(--ab-on-surface-faint); border-radius: 3px; }
 
 /* ── Layout ───────────────────────────────────────────────── */
-.astral-layout { display: flex; min-height: 100vh; background: var(--ab-bg); }
+.astral-layout { display: flex; min-height: 100vh; background: var(--ab-bg); overflow-x: clip; }
 .astral-main {
   margin-left: var(--ab-sidebar-w);
   margin-top: var(--ab-header-h);
   flex: 1;
-  padding: 24px 28px;
+  padding: 24px clamp(16px, 2.4vw, 40px);
   min-height: calc(100vh - var(--ab-header-h));
   transition: margin-left var(--ab-transition);
   min-width: 0;
+}
+.astral-main > * {
+  max-width: 1840px;
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
 }
 
 /* ── Header (BorrowBox / Astral style) ────────────────────── */
@@ -314,6 +320,7 @@ html.dark .astral-main .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { bord
   background: transparent; border: none; cursor: pointer; color: var(--ab-on-surface-dim);
 }
 .sidebar-toggle-btn:hover { background: var(--ab-surface-low); }
+@media (min-width: 1025px) { .sidebar-toggle-btn { display: none; } }
 @media (min-width: 640px) { .header-user-info { display: block; } }
 
 /* ── Sidebar ──────────────────────────────────────────────── */
@@ -529,4 +536,8 @@ html.dark .astral-main .divide-gray-200 > :not([hidden]) ~ :not([hidden]) { bord
 }
 @media (max-width: 640px) {
   .header-page-title { display: none; }
+  .astral-header { padding: 0 12px; }
+  .astral-main { padding: 16px 12px; }
+  .astral-card-header { flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+  .astral-card-body { padding: 14px; }
 }

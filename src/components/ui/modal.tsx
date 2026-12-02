@@ -65,7 +65,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }: M
                 aria-labelledby="modal-title"
             >
                 <div
-                    className="flex items-center justify-between px-6 py-4 border-b"
+                    className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b gap-3"
                     style={{
                         borderColor: "var(--ab-outline)",
                         background: "var(--ab-surface-low)",
@@ -73,7 +73,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }: M
                 >
                     <h2
                         id="modal-title"
-                        className="text-base font-bold"
+                        className="text-sm sm:text-base font-bold truncate"
                         style={{ color: "var(--ab-on-surface)" }}
                     >
                         {title}
@@ -81,7 +81,7 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }: M
                     <button
                         type="button"
                         onClick={onClose}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                         style={{
                             background: "var(--ab-modal-close-bg)",
                             color: "var(--ab-on-surface-dim)",
@@ -91,11 +91,11 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }: M
                     </button>
                 </div>
 
-                <div className="px-6 py-5 max-h-[72vh] overflow-y-auto">{children}</div>
+                <div className="px-4 sm:px-6 py-4 sm:py-5 max-h-[76vh] overflow-y-auto">{children}</div>
 
                 {footer && (
                     <div
-                        className="flex items-center justify-end gap-3 px-6 py-4 border-t"
+                        className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-t"
                         style={{ borderColor: "var(--ab-outline)" }}
                     >
                         {footer}

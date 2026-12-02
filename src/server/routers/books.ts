@@ -1,9 +1,19 @@
 import { z } from "zod";
 import { router, protectedProcedure, publicProcedure } from "../trpc";
-import { books, authors, publishers, categories, bookCopies, lccClasses } from "@/db/schema";
+import {
+    books,
+    authors,
+    publishers,
+    categories,
+    bookCopies,
+    lccClasses,
+    transactions,
+    reservations,
+} from "@/db/schema";
 import { eq, desc, and, or, ilike } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { genId } from "@/lib/id";
+import { canonicalIsbn, normalizeTitleKey } from "@/lib/isbn";
 import { assertNoProfanity, recordAudit } from "../services/borrowing-policy";
 
 interface LocApiItem {
@@ -23,7 +33,7 @@ interface LocApiItem {
 }
 
 export const booksRouter = router({
-    // Public OPAC catalog query (accessible without login on /catalog and /welcome)
+    // Public OPAC catalog query (accessible without login on /catalog)
     publicCatalog: publicProcedure
         .input(
             z.object({
@@ -155,10 +165,35 @@ export const booksRouter = router({
                 year: z.number().int().min(1400).max(new Date().getFullYear() + 2).optional(),
                 copies: z.number().int().min(1).default(1),
                 location: z.string().optional(),
+                confirmNewEdition: z.boolean().optional(),
             })
         )
         .mutation(async ({ ctx, input }) => {
             assertNoProfanity(input);
+
+            const [existingBooks, allPublishers] = await Promise.all([
+                ctx.db.select().from(books),
+                ctx.db.select().from(publishers),
+            ]);
+
+            const incomingCanonIsbn = canonicalIsbn(input.isbn);
+            if (!incomingCanonIsbn || incomingCanonIsbn.length < 5) {
+                throw new TRPCError({
+                    code: "BAD_REQUEST",
+                    message: "Please provide a valid ISBN-10, ISBN-13, or LCCN standard number.",
+                });
+            }
+
+            // 1. Hard Duplicate Check: Exact or ISBN-10 <-> ISBN-13 equivalent ISBN
+            const exactIsbnMatch = existingBooks.find(
+                (b) => canonicalIsbn(b.isbn) === incomingCanonIsbn
+            );
+            if (exactIsbnMatch) {
+                throw new TRPCError({
+                    code: "CONFLICT",
+                    message: `Duplicate ISBN: "${exactIsbnMatch.title}" (ISBN ${exactIsbnMatch.isbn}) is already in the catalog. Record additional copies via Incoming Inventory so each physical copy gets a unique Accession Number.`,
+                });
+            }
 
             let resolvedAuthorId = input.authorId || null;
             if (!resolvedAuthorId && input.authorNameNew?.trim()) {
@@ -172,12 +207,37 @@ export const booksRouter = router({
 
             let resolvedPublisherId = input.publisherId || null;
             if (!resolvedPublisherId && input.publisherNameNew?.trim()) {
-                const newPubId = genId();
-                await ctx.db.insert(publishers).values({
-                    id: newPubId,
-                    name: input.publisherNameNew.trim(),
+                const existingPub = allPublishers.find(
+                    (p) => p.name.toLowerCase() === input.publisherNameNew!.trim().toLowerCase()
+                );
+                if (existingPub) {
+                    resolvedPublisherId = existingPub.id;
+                } else {
+                    const newPubId = genId();
+                    await ctx.db.insert(publishers).values({
+                        id: newPubId,
+                        name: input.publisherNameNew.trim(),
+                    });
+                    resolvedPublisherId = newPubId;
+                }
+            }
+
+            // 2. Soft Edition Check (ISO 2108 / RDA): Same Title + Same Publisher, DIFFERENT ISBN
+            const normTitle = normalizeTitleKey(input.title);
+            const sameWorkDiffIsbn = existingBooks.find(
+                (b) =>
+                    b.status !== "inactive" &&
+                    normalizeTitleKey(b.title) === normTitle &&
+                    (resolvedPublisherId ? b.publisherId === resolvedPublisherId : true)
+            );
+
+            if (sameWorkDiffIsbn && !input.confirmNewEdition) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `EDITION_CONFIRM_REQUIRED: "${sameWorkDiffIsbn.title}" already exists under ISBN ${sameWorkDiffIsbn.isbn}${
+                        sameWorkDiffIsbn.year ? ` (${sameWorkDiffIsbn.year})` : ""
+                    }. Under ISO 2108 / RDA rules, a different ISBN from the same publisher indicates a new edition, binding, or volume rather than a duplicate copy. Confirm to catalog this as a separate edition.`,
                 });
-                resolvedPublisherId = newPubId;
             }
 
             const id = genId();
@@ -200,7 +260,7 @@ export const booksRouter = router({
 
             // Create physical accession copies automatically
             const copyRows = Array.from({ length: input.copies }, (_, idx) => ({
-                id: genId() + idx,
+                id: `${genId()}${idx}`,
                 bookId: book.id,
                 accessionId: `FEATI-${new Date().getFullYear()}-${id.slice(-4).toUpperCase()}-${idx + 1}`,
                 sourceLibraryName: "FEATI University Library",
@@ -210,7 +270,13 @@ export const booksRouter = router({
             }));
             await ctx.db.insert(bookCopies).values(copyRows);
 
-            await recordAudit(ctx.db, ctx.session.user.name, "CREATE", "books", `${book.title} (${book.isbn})`);
+            await recordAudit(
+                ctx.db,
+                ctx.session.user.name,
+                "CREATE",
+                "books",
+                `${book.title} (ISBN ${book.isbn})${sameWorkDiffIsbn ? " [Distinct Edition]" : ""}`
+            );
             return book;
         }),
 
@@ -220,13 +286,13 @@ export const booksRouter = router({
                 id: z.string(),
                 data: z.object({
                     title: z.string().min(1).max(500).optional(),
-                    isbn: z.string().optional(),
+                    isbn: z.string().min(5).max(30).optional(),
                     authorId: z.string().nullable().optional(),
                     publisherId: z.string().nullable().optional(),
                     categoryId: z.string().nullable().optional(),
                     callNumber: z.string().nullable().optional(),
                     year: z.number().int().nullable().optional(),
-                    copies: z.number().int().min(1).optional(),
+                    copies: z.number().int().min(0).optional(),
                     available: z.number().int().min(0).optional(),
                     status: z.enum(["active", "inactive", "lost"]).optional(),
                 }),
@@ -234,23 +300,94 @@ export const booksRouter = router({
         )
         .mutation(async ({ ctx, input }) => {
             assertNoProfanity(input.data);
+
+            const [existing] = await ctx.db.select().from(books).where(eq(books.id, input.id));
+            if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Book not found." });
+
+            // Check ISBN uniqueness if ISBN is being changed
+            if (input.data.isbn) {
+                const targetCanon = canonicalIsbn(input.data.isbn);
+                const allBooks = await ctx.db.select().from(books);
+                const conflict = allBooks.find(
+                    (b) => b.id !== input.id && canonicalIsbn(b.isbn) === targetCanon
+                );
+                if (conflict) {
+                    throw new TRPCError({
+                        code: "CONFLICT",
+                        message: `Duplicate ISBN: "${conflict.title}" already uses ISBN ${conflict.isbn}.`,
+                    });
+                }
+            }
+
+            // Keep copies & available consistent with active borrowed count
+            const currentlyBorrowed = Math.max(0, existing.copies - existing.available);
+            const nextCopies = input.data.copies ?? existing.copies;
+
+            if (nextCopies < currentlyBorrowed) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Cannot set total copies (${nextCopies}) below the ${currentlyBorrowed} copy/copies currently borrowed by patrons.`,
+                });
+            }
+
+            const nextAvailable =
+                input.data.available !== undefined
+                    ? Math.min(nextCopies - currentlyBorrowed, input.data.available)
+                    : Math.max(0, nextCopies - currentlyBorrowed);
+
             const [book] = await ctx.db
                 .update(books)
-                .set({ ...input.data, updatedAt: new Date() })
+                .set({
+                    ...input.data,
+                    copies: nextCopies,
+                    available: nextAvailable,
+                    updatedAt: new Date(),
+                })
                 .where(eq(books.id, input.id))
                 .returning();
-            if (!book) throw new TRPCError({ code: "NOT_FOUND" });
-            await recordAudit(ctx.db, ctx.session.user.name, "UPDATE", "books", book.title);
+
+            await recordAudit(ctx.db, ctx.session.user.name, "UPDATE", "books", `${book.title} (${book.isbn})`);
             return book;
         }),
 
     delete: protectedProcedure
         .input(z.object({ id: z.string() }))
         .mutation(async ({ ctx, input }) => {
-            const [deleted] = await ctx.db.delete(books).where(eq(books.id, input.id)).returning();
-            if (!deleted) throw new TRPCError({ code: "NOT_FOUND" });
-            await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "books", deleted.title);
-            return { success: true };
+            const [[book], bookTxns, bookRes] = await Promise.all([
+                ctx.db.select().from(books).where(eq(books.id, input.id)),
+                ctx.db.select().from(transactions).where(eq(transactions.bookId, input.id)),
+                ctx.db.select().from(reservations).where(eq(reservations.bookId, input.id)),
+            ]);
+            if (!book) throw new TRPCError({ code: "NOT_FOUND" });
+
+            const activeLoans = bookTxns.filter((t) => t.status === "borrowed");
+            if (activeLoans.length > 0) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Cannot delete "${book.title}" while ${activeLoans.length} copy/copies are currently borrowed by patrons.`,
+                });
+            }
+
+            // If historical circulation or reservation records exist, archive instead of breaking FK audit history
+            if (bookTxns.length > 0 || bookRes.length > 0) {
+                await ctx.db
+                    .update(books)
+                    .set({ status: "inactive", available: 0, updatedAt: new Date() })
+                    .where(eq(books.id, input.id));
+                await recordAudit(
+                    ctx.db,
+                    ctx.session.user.name,
+                    "ARCHIVE",
+                    "books",
+                    `Archived "${book.title}" to preserve historical circulation records`
+                );
+                return { success: true, archived: true };
+            }
+
+            await ctx.db.delete(bookCopies).where(eq(bookCopies.bookId, input.id));
+            await ctx.db.delete(books).where(eq(books.id, input.id));
+            await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "books", book.title);
+            return { success: true, archived: false };
         }),
 
     // Physical book copies (accession items)
@@ -273,15 +410,25 @@ export const booksRouter = router({
             })
         )
         .mutation(async ({ ctx, input }) => {
-            const [book] = await ctx.db.select().from(books).where(eq(books.id, input.bookId));
+            const cleanAcc = input.accessionId.trim();
+            const [[book], [dupAcc]] = await Promise.all([
+                ctx.db.select().from(books).where(eq(books.id, input.bookId)),
+                ctx.db.select().from(bookCopies).where(eq(bookCopies.accessionId, cleanAcc)),
+            ]);
             if (!book) throw new TRPCError({ code: "NOT_FOUND", message: "Book not found" });
+            if (dupAcc) {
+                throw new TRPCError({
+                    code: "CONFLICT",
+                    message: `Duplicate Accession Number: "${cleanAcc}" is already assigned to another physical copy.`,
+                });
+            }
 
             const [copy] = await ctx.db
                 .insert(bookCopies)
                 .values({
                     id: genId(),
                     bookId: input.bookId,
-                    accessionId: input.accessionId.trim(),
+                    accessionId: cleanAcc,
                     sourceLibraryName: "FEATI University Library",
                     location: input.location?.trim() || "General Circulation Stacks (4F)",
                     condition: input.condition,
@@ -331,6 +478,13 @@ export const booksRouter = router({
     deleteAuthor: protectedProcedure
         .input(z.object({ id: z.string() }))
         .mutation(async ({ ctx, input }) => {
+            const linked = await ctx.db.select().from(books).where(eq(books.authorId, input.id));
+            if (linked.length > 0) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Cannot delete author while ${linked.length} cataloged book(s) reference them.`,
+                });
+            }
             const [deleted] = await ctx.db.delete(authors).where(eq(authors.id, input.id)).returning();
             if (!deleted) throw new TRPCError({ code: "NOT_FOUND" });
             await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "authors", deleted.name);
@@ -379,6 +533,13 @@ export const booksRouter = router({
     deletePublisher: protectedProcedure
         .input(z.object({ id: z.string() }))
         .mutation(async ({ ctx, input }) => {
+            const linked = await ctx.db.select().from(books).where(eq(books.publisherId, input.id));
+            if (linked.length > 0) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Cannot delete publisher while ${linked.length} cataloged book(s) reference them.`,
+                });
+            }
             const [deleted] = await ctx.db.delete(publishers).where(eq(publishers.id, input.id)).returning();
             if (!deleted) throw new TRPCError({ code: "NOT_FOUND" });
             await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "publishers", deleted.name);
@@ -427,6 +588,13 @@ export const booksRouter = router({
     deleteCategory: protectedProcedure
         .input(z.object({ id: z.string() }))
         .mutation(async ({ ctx, input }) => {
+            const linked = await ctx.db.select().from(books).where(eq(books.categoryId, input.id));
+            if (linked.length > 0) {
+                throw new TRPCError({
+                    code: "PRECONDITION_FAILED",
+                    message: `Cannot delete category while ${linked.length} cataloged book(s) belong to it.`,
+                });
+            }
             const [deleted] = await ctx.db.delete(categories).where(eq(categories.id, input.id)).returning();
             if (!deleted) throw new TRPCError({ code: "NOT_FOUND" });
             await recordAudit(ctx.db, ctx.session.user.name, "DELETE", "categories", deleted.name);

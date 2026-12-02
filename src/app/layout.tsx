@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     },
 };
 
-const themeInitScript = `(function(){try{var t=localStorage.getItem('aklatbayon_theme');if(t==='dark')document.documentElement.classList.add('dark');else document.documentElement.classList.remove('dark');}catch(e){}})();`;
+const themeInitScript = `(function(){try{if(localStorage.getItem('aklatbayon_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
     return (
