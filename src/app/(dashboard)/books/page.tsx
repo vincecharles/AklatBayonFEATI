@@ -442,7 +442,10 @@ export default function BooksPage() {
                         </Button>
                         <Button
                             type="submit"
-                            disabled={Boolean(duplicateCheck.exactIsbn)}
+                            disabled={
+                                Boolean(duplicateCheck.exactIsbn) ||
+                                (Boolean(duplicateCheck.sameTitleAndPubDiffIsbn) && !confirmNewEdition)
+                            }
                             loading={createMut.isPending || updateMut.isPending}
                         >
                             {editing ? "Save Changes" : "Create Book"}
