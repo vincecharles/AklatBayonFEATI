@@ -1,6 +1,8 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# ─────────────────────────────────────────────────────────────────────────────
+#  AklatBayon — Git Ignore Rules (Next.js 16 + Drizzle + Netlify)
+# ─────────────────────────────────────────────────────────────────────────────
 
-# dependencies
+# Dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -10,32 +12,52 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# Next.js & Build Artifacts
 /.next/
 /out/
+/build/
+/dist/
+/coverage/
 
-# production
-/build
+# Netlify, Vercel & Bundler Caches
+.netlify/
+.netlify
+.vercel/
+.vercel
+deno.lock
 
-# misc
-.DS_Store
-*.pem
+# Environment Variables & Secrets (keep .env.example tracked)
+.env
+.env*
+!.env.example
 
-# debug
+# TypeScript & Linter Caches
+*.tsbuildinfo
+next-env.d.ts
+.eslintcache
+
+# Logs & Debug Output
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# OS, Editor & Certificates
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.pem
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
 
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# Local Migration Notes, Agent Scratch & Thesis Documents
+.agents/
+MIGRATION_PLAN.md
+*.docx
+~$*
+*.zip
+*.exe
